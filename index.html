@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chord player</title>
+<script src="https://cdn.jsdelivr.net/npm/tone@14.7.77/build/Tone.js"></script>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1d2026; --btn: #272b33; --btn-hi: #343945;
+    --text: #e8eaee; --muted: #8b92a0; --accent: #4cc2ff; --accent-2: #ffb454;
+    --tonic: #3b6ea5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.4 system-ui, sans-serif; display: flex; justify-content: center; }
+  main { width: min(1600px, 100%); padding: 20px 32px; }
+  h1 { font-size: 20px; margin: 0 0 16px; font-weight: 600; }
+  .controls { display: flex; gap: 16px; flex-wrap: wrap; align-items: end; margin-bottom: 20px; }
+  label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+  select { background: var(--panel); color: var(--text); border: 1px solid #3a3f4a;
+    border-radius: 6px; padding: 8px 10px; font-size: 15px; }
+  .keyname { margin-left: auto; font-size: 22px; font-weight: 600; text-align: right; }
+  .keyname small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+  button.modebtn { height: 24px; background: var(--panel); color: var(--muted); border: 1px solid #3a3f4a;
+    border-radius: 6px; font: inherit; font-size: 11px; cursor: pointer; padding: 0; }
+  button.modebtn:hover:not(:disabled) { color: var(--text); border-color: var(--accent); }
+  button.modebtn:disabled { cursor: default; color: var(--accent-2); border-color: var(--accent-2); }
+  button.modebtn.secondary { opacity: .6; }
+  #modes { margin-bottom: 5px; }
+  section { background: var(--panel); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+  .sec-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .sec-head h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted); flex: 1; }
+  .sec-head label { flex-direction: row; align-items: center; gap: 8px; }
+  .sec-head select { padding: 4px 8px; font-size: 13px; }
+  input[type=range] { width: 110px; accent-color: var(--accent); }
+  .status { font-size: 12px; color: var(--muted); }
+  .status.err { color: #ff7a7a; }
+  .grid { display: grid; gap: 5px; grid-template-columns: repeat(14, 1fr); }
+  button.pad { position: relative; background: var(--btn); color: var(--text); border: 1px solid #3a3f4a;
+    border-radius: 8px; cursor: pointer; user-select: none; touch-action: none;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    font: inherit; }
+  button.pad:hover { background: var(--btn-hi); }
+  button.pad.on { background: var(--accent); color: #05212f; border-color: var(--accent); }
+  button.pad .kb { position: absolute; top: 4px; right: 6px; font-size: 10px; color: var(--muted);
+    border: 1px solid #4a505d; border-radius: 3px; padding: 0 4px; }
+  button.pad.on .kb { color: #05212f; border-color: #05212f88; }
+  button.pad.primary { background: #313744; border-color: #5a6272; }
+  button.pad.secondary { background: #1f2228; border-color: #2e323b; color: #a9afbb; }
+  button.pad.primary:hover, button.pad.secondary:hover { background: var(--btn-hi); }
+  button.pad.on { background: var(--accent); color: #05212f; border-color: var(--accent); }
+  .chord { height: 84px; }
+  .chord .rn { font-size: 26px; font-weight: 700; }
+  .chord .nm { font-size: 14px; color: var(--muted); }
+  .chord.on .nm { color: #05212f; }
+  .note { height: 72px; }
+  .note .nn { font-size: 17px; font-weight: 600; }
+  .note .dg { font-size: 11px; color: var(--muted); }
+  button.pad.note.tonic { border-color: var(--tonic); }
+  .note.tonic .nn { color: var(--accent-2); }
+  .note.on .nn, .note.on .dg { color: #05212f; }
+  .note.in-chord { box-shadow: inset 0 0 0 2px var(--accent-2); }
+  #hold { background: var(--btn); color: var(--text); border: 1px solid #3a3f4a; border-radius: 6px;
+    padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  #hold kbd { font-size: 10px; color: var(--muted); border: 1px solid #4a505d; border-radius: 3px; padding: 0 4px; margin-left: 4px; }
+  #hold[aria-pressed="true"] { background: var(--accent-2); color: #2b1a00; border-color: var(--accent-2); }
+  button.pad.latched { box-shadow: 0 0 0 3px var(--accent-2); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chord player</h1>
+
+  <div class="controls">
+    <label>Key (major scale)
+      <select id="root"></select>
+    </label>
+    <label>Master volume
+      <input type="range" id="vol-master" min="0" max="100" value="80">
+    </label>
+    <label>Keyboard layout
+      <select id="layout">
+        <option value="lines">Option 1: straight lines</option>
+        <option value="home" selected>Option 2: home position</option>
+      </select>
+    </label>
+    <div class="keyname" id="keyname"></div>
+  </div>
+
+  <section>
+    <div class="sec-head">
+      <h2>Chords</h2>
+      <span class="status" id="status-chords"></span>
+      <button id="hold" type="button" tabindex="-1" aria-pressed="false">Hold chords <kbd>Space</kbd></button>
+      <label>Volume <input type="range" id="vol-chords" min="0" max="100" value="100"></label>
+      <label>Sound <select id="sound-chords"></select></label>
+    </div>
+    <div class="grid" id="triads"></div>
+    <div class="grid" id="sevenths" style="margin-top:5px"></div>
+    <div class="hint">Triads in the first row, seventh chords in the second. With Hold on (Space), a chord keeps sounding after you let go: press another chord to replace it, or the same chord again to stop it. Notes and bass still play over it.</div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>Notes</h2>
+      <span class="status" id="status-notes"></span>
+      <label>Volume <input type="range" id="vol-notes" min="0" max="100" value="100"></label>
+      <label>Sound <select id="sound-notes"></select></label>
+    </div>
+    <div class="grid" id="modes"></div>
+    <div class="grid" id="notes"></div>
+    <div class="hint">The small button above each note makes that note the root and switches the whole page to its mode. Columns 1–7 (lighter) are the main octave; column 8 and beyond (darker) are the octave above. Orange outline shows the notes of the chord being played.</div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>Bass notes</h2>
+      <span class="status" id="status-bass"></span>
+      <label>Volume <input type="range" id="vol-bass" min="0" max="100" value="100"></label>
+      <label>Sound <select id="sound-bass"></select></label>
+    </div>
+    <div class="grid" id="bass"></div>
+    <div class="hint">Same notes, one octave lower. <span id="keys-hint"></span> Each key plays the button in its column; the rightmost columns may have no key.</div>
+  </section>
+</main>
+
+<script>
+const MAJOR = [0,2,4,5,7,9,11];
+const LETTERS = ['C','D','E','F','G','A','B'];
+const LETTER_PC = [0,2,4,5,7,9,11];
+const ROOTS = ['C','C#','Db','D','Eb','E','F','F#','Gb','G','Ab','A','Bb','B'].map(label => {
+  const letter = LETTERS.indexOf(label[0]);
+  const acc = label.length > 1 ? (label[1] === '#' ? 1 : -1) : 0;
+  return { label, letter, acc, pc: (LETTER_PC[letter] + acc + 12) % 12 };
+});
+
+const ROMAN = ['I','II','III','IV','V','VI','VII'];
+// Each keyboard row plays one grid row; the key in column k plays the button in column k.
+// The note and bass rows have 14 columns, but a keyboard row has only 10-12 keys, so the last columns are mouse only.
+const NOTE_COUNT = 14;
+const ROW_NUM = ['Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7','Digit8','Digit9','Digit0','Minus','Equal'];
+const ROW_TOP = ['KeyQ','KeyW','KeyE','KeyR','KeyT','KeyY','KeyU','KeyI','KeyO','KeyP'];
+const ROW_HOME = ['KeyA','KeyS','KeyD','KeyF','KeyG','KeyH','KeyJ','KeyK','KeyL','Semicolon','Quote','Enter'];
+const ROW_BOTTOM = ['KeyZ','KeyX','KeyC','KeyV','KeyB','KeyN','KeyM','Comma','Period','Slash'];
+// left hand = the first 4 keys of a row, right hand = the 4 keys under J K L ;
+const hands = row => [...row.slice(0, 4), ...row.slice(6, 10)];
+const LAYOUTS = {
+  // option 1: grid rows run top to bottom, like the keyboard rows
+  lines: { triads: ROW_NUM, sevenths: ROW_TOP, notes: ROW_HOME, bass: ROW_BOTTOM,
+    hint: 'Keys: triads 1–8, sevenths Q–I, notes A–Enter, bass Z–/.' },
+  // option 2: same rows as option 1, but only the 4 keys each hand reaches from the home position
+  // (A S D F, J K L ;): the index fingers never stretch to the G/H columns.
+  home: { triads: hands(ROW_NUM), sevenths: hands(ROW_TOP), notes: [...hands(ROW_HOME), 'Quote', 'Enter'], bass: hands(ROW_BOTTOM),
+    hint: "Keys, 4 per hand: triads 1 2 3 4 / 7 8 9 0, sevenths Q W E R / U I O P, notes A S D F / J K L ; ' Enter (10 keys), bass Z X C V / M , . /." },
+};
+const SPECIAL = { Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Minus: '-', Equal: '=', Enter: '↵' };
+const KEY_LABEL = c => !c ? '' : SPECIAL[c] || (c.startsWith('Digit') ? c.slice(5) : c.slice(3));
+
+const $ = id => document.getElementById(id);
+const rootSel = $('root');
+ROOTS.forEach((r, i) => rootSel.add(new Option(r.label, i)));
+let state = { root: ROOTS[0], m: 0, layout: 'home', sound: { chords: 'piano', notes: 'nylon', bass: 'upright' } };
+
+// The page shows one mode of the chosen major key: state.m is the position (0-6) of the mode's root in that key.
+const MODES = ['Ionian','Dorian','Phrygian','Lydian','Mixolydian','Aeolian','Locrian'];
+// semitones above the mode's root for mode degree i (any octave)
+const offset = i => { const j = i + state.m; return MAJOR[j % 7] + 12 * Math.floor(j / 7) - MAJOR[state.m]; };
+const modeRootPc = () => (state.root.pc + MAJOR[state.m]) % 12;
+const baseMidi = () => 48 + modeRootPc() - (modeRootPc() > 6 ? 12 : 0);
+const accStr = n => n === 0 ? '' : n > 0 ? '#'.repeat(n) : 'b'.repeat(-n);
+
+function spell(degree) {          // spelled name of mode degree 0-6
+  const d = degree + state.m;       // position in the parent major key
+  const letter = (state.root.letter + d) % 7;
+  const pc = (state.root.pc + MAJOR[d % 7]) % 12;
+  const acc = ((pc - LETTER_PC[letter] + 18) % 12) - 6;
+  return LETTERS[letter] + accStr(acc);
+}
+
+function chordInfo(deg, size) {
+  const idx = [0, 2, 4, 6].slice(0, size).map(k => deg + k);
+  const iv = idx.slice(1).map(i => offset(i) - offset(idx[0]));
+  const [third, fifth, seventh] = iv;
+  const minor = third === 3, dim = fifth === 6;
+  let rnSuffix = '', nameSuffix = '';
+  if (size === 3) {
+    if (dim) { nameSuffix = 'dim'; rnSuffix = '°'; }
+    else if (fifth === 8) { nameSuffix = 'aug'; rnSuffix = '+'; }
+    else if (minor) nameSuffix = 'm';
+  } else {
+    if (dim && seventh === 10) { nameSuffix = 'm7♭5'; rnSuffix = 'ø7'; }
+    else if (dim) { nameSuffix = 'dim7'; rnSuffix = '°7'; }
+    else if (minor) { nameSuffix = 'm7'; rnSuffix = '7'; }
+    else if (seventh === 11) { nameSuffix = 'maj7'; rnSuffix = 'maj7'; }
+    else { nameSuffix = '7'; rnSuffix = '7'; }
+  }
+  // numeral relative to the mode root; accidentals compare with the major scale on that root (Dorian: i ii ♭III IV v vi° ♭VII)
+  const shift = offset(deg % 7) - MAJOR[deg % 7];
+  const rn = (shift < 0 ? '♭' : shift > 0 ? '♯' : '') +
+    ((minor || dim) ? ROMAN[deg % 7].toLowerCase() : ROMAN[deg % 7]) + rnSuffix;
+  return { idx, rn, name: spell(deg % 7) + nameSuffix };
+}
+
+/* ---------- instruments ---------- */
+// Volumes: master plus one per voice (chords, notes, bass), slider values 0-1, squared for a smoother taper.
+// Sampled instruments run in Tone.js's audio context and synths in their own, so both get the same gains.
+const VOL = { master: .8, chords: 1, notes: 1, bass: 1 };
+const gainOf = k => VOL[k] * VOL[k];
+let toneMaster, toneBuses = {};
+function toneBus(bus) {
+  if (!toneMaster) toneMaster = new Tone.Gain(gainOf('master')).toDestination();
+  return toneBuses[bus] || (toneBuses[bus] = new Tone.Gain(gainOf(bus)).connect(toneMaster));
+}
+let synthCtx, synthMaster, synthBuses = {};
+function synthBus(bus) {
+  if (!synthBuses[bus]) { synthBuses[bus] = synthCtx.createGain(); synthBuses[bus].gain.value = gainOf(bus); synthBuses[bus].connect(synthMaster); }
+  return synthBuses[bus];
+}
+function applyVolumes() {
+  if (toneMaster) {
+    toneMaster.gain.rampTo(gainOf('master'), .03);
+    Object.keys(toneBuses).forEach(b => toneBuses[b].gain.rampTo(gainOf(b), .03));
+  }
+  if (synthCtx) {
+    const t = synthCtx.currentTime;
+    synthMaster.gain.setTargetAtTime(.25 * gainOf('master'), t, .02);
+    Object.keys(synthBuses).forEach(b => synthBuses[b].gain.setTargetAtTime(gainOf(b), t, .02));
+  }
+}
+function ensureAudio() {
+  if (!synthCtx) {
+    synthCtx = new (window.AudioContext || window.webkitAudioContext)();
+    synthMaster = synthCtx.createGain(); synthMaster.gain.value = .25 * gainOf('master');
+    const comp = synthCtx.createDynamicsCompressor();
+    synthMaster.connect(comp); comp.connect(synthCtx.destination);
+  }
+  if (synthCtx.state === 'suspended') synthCtx.resume();
+  if (window.Tone) Tone.start();
+}
+
+function synthAttack(kind, midi, bus) {
+  const ctx = synthCtx, f = 440 * Math.pow(2, (midi - 69) / 12), t = ctx.currentTime;
+  const g = ctx.createGain(); g.gain.value = 0;
+  let out = g, attack = .01, decay = .4, sustain = .5; const oscs = [];
+  const add = (type, mult, vol) => {
+    const o = ctx.createOscillator(); o.type = type; o.frequency.value = f * mult;
+    const og = ctx.createGain(); og.gain.value = vol; o.connect(og); og.connect(g); o.start(t); oscs.push(o);
+  };
+  if (kind === 'keys') { add('triangle', 1, .7); add('sine', 2, .25); decay = .8; sustain = .25; }
+  else if (kind === 'pad') {
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
+    g.connect(lp); out = lp;
+    add('sawtooth', 1, .35); add('sawtooth', 1.005, .35); attack = .15; sustain = .8;
+  } else if (kind === 'sub') { add('sine', 1, .9); add('sine', 2, .15); sustain = .85; attack = .015; }
+  else if (kind === 'sawbass') {
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 600; lp.Q.value = 4;
+    g.connect(lp); out = lp;
+    add('sawtooth', 1, .5); add('square', .5, .4); decay = .3; sustain = .7;
+  }
+  out.connect(synthBus(bus));
+  g.gain.linearRampToValueAtTime(1, t + attack);
+  g.gain.linearRampToValueAtTime(sustain, t + attack + decay);
+  return { release() {
+    const n = ctx.currentTime;
+    g.gain.cancelScheduledValues(n);
+    g.gain.setValueAtTime(g.gain.value, n);
+    g.gain.linearRampToValueAtTime(0, n + .25);
+    oscs.forEach(o => o.stop(n + .3));
+    setTimeout(() => out.disconnect(), 400);
+  } };
+}
+
+const NB = 'https://nbrosowsky.github.io/tonejs-instruments/samples/';
+const nbUrls = list => Object.fromEntries(list.split(' ').map(n => [n.replace('s', '#'), n + '.mp3']));
+const salamanderUrls = (() => {
+  const u = { A0: 'A0.mp3', C8: 'C8.mp3' };
+  for (let o = 1; o <= 7; o++) for (const n of ['A', 'C', 'Ds', 'Fs']) u[n.replace('s', '#') + o] = n + o + '.mp3';
+  return u;
+})();
+
+// shift: semitones added to keep notes inside each sample set's real range
+const INSTRUMENTS = {
+  piano:    { label: 'Grand piano', base: 'https://tonejs.github.io/audio/salamander/', urls: salamanderUrls, release: 1, shift: 0 },
+  guitar:   { label: 'Acoustic guitar', base: NB + 'guitar-acoustic/', urls: nbUrls('A2 A3 A4 As2 As3 As4 B2 B3 B4 C3 C4 C5 Cs3 Cs4 Cs5 D2 D3 D4 D5 Ds2 Ds3 Ds4 E2 E3 E4 F2 F3 F4 Fs2 Fs3 Fs4 G2 G3 G4 Gs2 Gs3 Gs4'), release: .8, shift: 0 },
+  nylon:    { label: 'Nylon guitar', base: NB + 'guitar-nylon/', urls: nbUrls('A2 A3 A4 A5 As5 B1 B2 B3 B4 Cs3 Cs4 Cs5 D2 D3 D5 Ds4 E2 E3 E4 E5 Fs2 Fs3 Fs4 Fs5 G3 G5 Gs2 Gs4 Gs5'), release: .8, shift: 0 },
+  eguitar:  { label: 'Electric guitar', base: NB + 'guitar-electric/', urls: nbUrls('A2 A3 A4 A5 C3 C4 C5 C6 Cs2 Ds3 Ds4 Ds5 E2 Fs2 Fs3 Fs4 Fs5'), release: .6, shift: 0 },
+  harp:     { label: 'Harp', base: NB + 'harp/', urls: nbUrls('A2 A4 A6 B1 B3 B5 B6 C3 C5 D2 D4 D6 D7 E1 E3 E5 F2 F4 F6 F7 G1 G3 G5'), release: 1, shift: 0 },
+  organ:    { label: 'Organ', base: NB + 'organ/', urls: nbUrls('A1 A2 A3 A4 A5 C1 C2 C3 C4 C5 C6 Ds1 Ds2 Ds3 Ds4 Ds5 Fs1 Fs2 Fs3 Fs4 Fs5'), release: .3, shift: 0 },
+  violin:   { label: 'Violin', base: NB + 'violin/', urls: nbUrls('A3 A4 A5 A6 C4 C5 C6 C7 E4 E5 E6 G3 G4 G5 G6'), release: .5, shift: 12 },
+  cello:    { label: 'Cello', base: NB + 'cello/', urls: nbUrls('A2 A3 A4 As2 As3 B2 B3 B4 C2 C3 C4 C5 Cs3 Cs4 D2 D3 D4 Ds2 Ds3 Ds4 E2 E3 E4 F2 F3 F4 Fs3 Fs4 G2 G3 G4 Gs2 Gs3 Gs4'), release: .5, shift: 0 },
+  flute:    { label: 'Flute', base: NB + 'flute/', urls: nbUrls('A4 A5 A6 C4 C5 C6 C7 E4 E5 E6'), release: .3, shift: 24 },
+  sax:      { label: 'Saxophone', base: NB + 'saxophone/', urls: nbUrls('A4 A5 As3 As4 B3 B4 C4 C5 Cs3 Cs4 Cs5 D3 D4 D5 Ds3 Ds4 Ds5 E3 E4 E5 F3 F4 F5 Fs3 Fs4 Fs5 G3 G4 G5 Gs3 Gs4 Gs5'), release: .3, shift: 0 },
+  trumpet:  { label: 'Trumpet', base: NB + 'trumpet/', urls: nbUrls('A3 A5 As4 C4 C6 D5 Ds4 F3 F4 F5 G4'), release: .3, shift: 12 },
+  horn:     { label: 'French horn', base: NB + 'french-horn/', urls: nbUrls('A1 A3 C2 C4 D3 D5 Ds2 F3 F5 G2'), release: .5, shift: 0 },
+  upright:  { label: 'Upright bass', base: NB + 'contrabass/', urls: nbUrls('A2 As1 B3 C2 Cs3 D2 E2 E3 Fs1 Fs2 G1 Gs2'), release: .4, shift: 0 },
+  bassoon:  { label: 'Bassoon', base: NB + 'bassoon/', urls: nbUrls('A2 A3 A4 C3 C4 C5 E4 G2 G3 G4'), release: .3, shift: 0 },
+  keys:     { label: 'Synth keys', synth: 'keys' },
+  pad:      { label: 'Synth pad', synth: 'pad' },
+  sub:      { label: 'Sub bass (synth)', synth: 'sub' },
+  sawbass:  { label: 'Saw bass (synth)', synth: 'sawbass' },
+};
+const MAIN_CHOICES = ['piano','guitar','nylon','eguitar','harp','organ','violin','cello','flute','sax','trumpet','horn','keys','pad'];
+const BASS_CHOICES = ['upright','cello','piano','organ','bassoon','eguitar','sub','sawbass'];
+
+// Sampled notes end after a few seconds. While a note is held, it is struck again every `repeat`
+// seconds (the earlier strike keeps ringing underneath), so held notes and held chords sustain.
+// `attack` softens the start of bowed, blown and organ samples so the re-strike is not heard as a new onset.
+const SUSTAIN = {            // id: [repeat seconds, attack seconds]
+  piano: [8, 0], guitar: [3, 0], nylon: [2.2, 0], eguitar: [2.8, 0], harp: [6, 0],
+  organ: [6, .05], violin: [6, .15], cello: [2.2, .1], flute: [4, .12], sax: [3.5, .1],
+  trumpet: [4, .08], horn: [7, .12], bassoon: [4.5, .1], upright: [6, .03],
+};
+const loaded = {};   // "bus:id" -> { status, listeners, attack(midi) }; one instance per voice, so each has its own volume
+function getInstrument(bus, id) {
+  const key = bus + ':' + id;
+  if (loaded[key]) return loaded[key];
+  const def = INSTRUMENTS[id];
+  const inst = { status: 'ready', listeners: [] };
+  const notify = () => inst.listeners.forEach(f => f());
+  if (def.synth) {
+    inst.attack = midi => synthAttack(def.synth, midi, bus);
+  } else if (!window.Tone) {
+    inst.status = 'error'; inst.attack = () => null;
+  } else {
+    inst.status = 'loading';
+    const sampler = new Tone.Sampler({
+      urls: def.urls, baseUrl: def.base, release: def.release, attack: (SUSTAIN[id] || [0, 0])[1],
+      onload: () => { inst.status = 'ready'; notify(); },
+      onerror: () => { inst.status = 'error'; notify(); },
+    }).connect(toneBus(bus));
+    sampler.volume.value = -4;
+    inst.attack = midi => {
+      if (inst.status !== 'ready') return null;
+      const note = Tone.Frequency(midi + def.shift, 'midi').toNote();
+      const strike = () => sampler.triggerAttack(note, Tone.now(), .8);
+      let strikes = 1;
+      strike();
+      const repeat = (SUSTAIN[id] || [0])[0];
+      const timer = repeat ? setInterval(() => { strike(); strikes++; }, repeat * 1000) : null;
+      return { release() {
+        clearInterval(timer);
+        for (let k = 0; k < strikes; k++) sampler.triggerRelease(note, Tone.now());   // one release per strike
+      } };
+    };
+  }
+  loaded[key] = inst;
+  return inst;
+}
+
+function fillSelect(bus, choices) {
+  const sel = $('sound-' + bus);
+  choices.forEach(id => sel.add(new Option(INSTRUMENTS[id].label, id)));
+  sel.value = state.sound[bus];
+  const showStatus = () => {
+    const el = $('status-' + bus), s = getInstrument(bus, state.sound[bus]).status;
+    el.textContent = s === 'loading' ? 'Loading…' : s === 'error' ? 'Load failed (offline?)' : '';
+    el.classList.toggle('err', s === 'error');
+  };
+  const select = id => {
+    state.sound[bus] = id;
+    getInstrument(bus, id).listeners.push(showStatus);
+    showStatus();
+  };
+  sel.addEventListener('change', () => { select(sel.value); sel.blur(); });
+  select(state.sound[bus]);
+}
+
+/* ---------- playing ---------- */
+const voices = new Map();
+const sources = new Map();   // id -> { el, notes, chord, bus, transpose }
+
+function start(id) {
+  if (voices.has(id)) return;
+  ensureAudio();
+  const s = sources.get(id), inst = getInstrument(s.bus, state.sound[s.bus]);
+  const base = baseMidi() + s.transpose;
+  voices.set(id, s.notes.map(i => inst.attack(base + offset(i))).filter(Boolean));
+  s.el.classList.add('on');
+  refreshChordHighlight();
+}
+function stop(id) {
+  const vs = voices.get(id);
+  if (!vs) return;
+  vs.forEach(v => v.release());
+  voices.delete(id);
+  sources.get(id).el.classList.remove('on', 'latched');
+  refreshChordHighlight();
+}
+function stopAll(includeLatched) { [...voices.keys()].forEach(id => { if (includeLatched || !latched.has(id)) stop(id); }); }
+
+/* hold: chords latch instead of stopping on release */
+let hold = false;
+const latched = new Set();
+function press(id) {
+  if (hold && sources.get(id).chord) {
+    if (latched.has(id)) { latched.delete(id); stop(id); return; }   // press again to stop
+    [...latched].forEach(stop); latched.clear();                     // a new chord replaces the held one
+    latched.add(id);
+    start(id);
+    sources.get(id).el.classList.add('latched');
+  } else start(id);
+}
+function release(id) { if (!latched.has(id)) stop(id); }
+function setHold(on) {
+  hold = on;
+  $('hold').setAttribute('aria-pressed', String(on));
+  if (!on) { const ids = [...latched]; latched.clear(); ids.forEach(stop); }
+}
+
+function refreshChordHighlight() {
+  const lit = new Set();
+  voices.forEach((_, id) => { const s = sources.get(id); if (s.chord) s.notes.forEach(i => lit.add(i)); });
+  document.querySelectorAll('#notes .note').forEach(el => el.classList.toggle('in-chord', lit.has(+el.dataset.idx)));
+}
+
+function pad(cls, html, id, keyLabel, notes, chord, bus, transpose) {
+  const b = document.createElement('button');
+  b.className = 'pad ' + cls; b.innerHTML = html + (keyLabel ? `<span class="kb">${keyLabel}</span>` : '');
+  sources.set(id, { el: b, notes, chord, bus, transpose });
+  b.addEventListener('pointerdown', e => { e.preventDefault(); press(id); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => release(id)));
+  return b;
+}
+
+/* ---------- build ---------- */
+const chordCodes = new Map();   // code -> source id
+const noteCodes = new Map();    // code -> column index
+const bassCodes = new Map();
+
+function build() {
+  latched.clear(); stopAll(true);
+  sources.clear(); chordCodes.clear(); noteCodes.clear(); bassCodes.clear();
+  const L = LAYOUTS[state.layout];
+  $('keys-hint').textContent = L.hint;
+  $('keyname').innerHTML = `${spell(0)} ${MODES[state.m]}<small>notes of ${state.root.label} major</small>`;
+  const modes = $('modes'); modes.innerHTML = '';
+  for (let i = 0; i < NOTE_COUNT; i++) {
+    const m = (state.m + i) % 7, b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'modebtn ' + (i < 7 ? 'primary' : 'secondary');
+    b.textContent = MODES[m];
+    b.title = `Make ${spell(i % 7)} the root: ${spell(i % 7)} ${MODES[m]}`;
+    if (m === state.m) b.disabled = true;
+    b.addEventListener('click', () => { state.m = m; build(); });
+    modes.append(b);
+  }
+
+  [['triads', 3, L.triads], ['sevenths', 4, L.sevenths]].forEach(([elId, size, keys]) => {
+    const host = $(elId); host.innerHTML = '';
+    for (let d = 0; d < 8; d++) {   // d = 7 is the octave: the tonic chord again, an octave up
+      const c = chordInfo(d, size), id = `${elId}-${d}`;
+      const b = pad('chord ' + (d < 7 ? 'primary' : 'secondary'), `<span class="rn">${c.rn}</span><span class="nm">${c.name}</span>`,
+        id, KEY_LABEL(keys[d]), c.idx, true, 'chords', 0);
+      b.style.gridColumn = String(d + 1);   // same column as its root note
+      chordCodes.set(keys[d], id);
+      host.append(b);
+    }
+  });
+
+  [['notes', 'notes', 0, 'note', L.notes, noteCodes], ['bass', 'bass', -12, 'bass', L.bass, bassCodes]].forEach(([elId, bus, transpose, prefix, keys, codes]) => {
+    const host = $(elId); host.innerHTML = '';
+    for (let i = 0; i < NOTE_COUNT; i++) {
+      const deg = i % 7;
+      const b = pad('note' + (deg === 0 ? ' tonic' : '') + (i < 7 ? ' primary' : ' secondary'),
+        `<span class="nn">${spell(deg)}</span><span class="dg">${deg + 1}</span>`,
+        `${prefix}-${i}`, KEY_LABEL(keys[i]), [i], false, bus, transpose);
+      b.dataset.idx = i;
+      if (keys[i]) codes.set(keys[i], i);
+      host.append(b);
+    }
+  });
+}
+
+rootSel.addEventListener('change', () => { state.root = ROOTS[+rootSel.value]; build(); rootSel.blur(); });
+$('layout').addEventListener('change', e => { state.layout = e.target.value; build(); e.target.blur(); });
+
+/* ---------- keyboard ---------- */
+const heldBy = new Map();   // key code -> source id
+addEventListener('keydown', e => {
+  if (e.code === 'Space' && !e.repeat && !e.target.closest?.('select')) { e.preventDefault(); setHold(!hold); return; }
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || heldBy.has(e.code)) return;
+  let id = chordCodes.get(e.code);
+  if (!id && noteCodes.has(e.code)) id = 'note-' + noteCodes.get(e.code);
+  if (!id && bassCodes.has(e.code)) id = 'bass-' + bassCodes.get(e.code);
+  if (id) { e.preventDefault(); heldBy.set(e.code, id); press(id); }
+});
+addEventListener('keyup', e => {
+  const id = heldBy.get(e.code);
+  if (id) { heldBy.delete(e.code); release(id); }
+});
+addEventListener('blur', () => { heldBy.clear(); stopAll(); });
+
+$('hold').addEventListener('click', e => { setHold(!hold); e.currentTarget.blur(); });
+Object.keys(VOL).forEach(k => {
+  const el = $('vol-' + k);
+  el.value = VOL[k] * 100;
+  el.addEventListener('input', () => { VOL[k] = el.value / 100; applyVolumes(); });
+  el.addEventListener('change', () => el.blur());
+});
+fillSelect('chords', MAIN_CHOICES);
+fillSelect('notes', MAIN_CHOICES);
+fillSelect('bass', BASS_CHOICES);
+build();
+</script>
+</body>
+</html>
