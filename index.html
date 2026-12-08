@@ -36,7 +36,7 @@
   input[type=range] { width: 110px; accent-color: var(--accent); }
   .status { font-size: 12px; color: var(--muted); }
   .status.err { color: #ff7a7a; }
-  .grid { display: grid; gap: 5px; grid-template-columns: repeat(14, 1fr); }
+  .grid { display: grid; gap: 5px; grid-template-columns: repeat(15, 1fr); }
   button.pad { position: relative; background: var(--btn); color: var(--text); border: 1px solid #3a3f4a;
     border-radius: 8px; cursor: pointer; user-select: none; touch-action: none;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
@@ -111,7 +111,7 @@
     </div>
     <div class="grid" id="modes"></div>
     <div class="grid" id="notes"></div>
-    <div class="hint">The small button above each note makes that note the root and switches the whole page to its mode. Columns 1–7 (lighter) are the main octave; column 8 and beyond (darker) are the octave above. Orange outline shows the notes of the chord being played.</div>
+    <div class="hint">The small button above each note makes that note the root and switches the whole page to its mode. The lighter columns are the main octave, starting at the root; the darker ones are the note below it and the octave above. Orange outline shows the notes of the chord being played.</div>
   </section>
 
   <section>
@@ -138,22 +138,22 @@ const ROOTS = ['C','C#','Db','D','Eb','E','F','F#','Gb','G','Ab','A','Bb','B'].m
 
 const ROMAN = ['I','II','III','IV','V','VI','VII'];
 // Each keyboard row plays one grid row; the key in column k plays the button in column k.
-// The note and bass rows have 14 columns, but a keyboard row has only 10-12 keys, so the last columns are mouse only.
+// The note and bass rows have 15 columns, but a keyboard row has fewer keys, so the last columns are mouse only.
 const NOTE_COUNT = 14;
+const LOWEST = -1;
+const mod7 = n => ((n % 7) + 7) % 7;
 const ROW_NUM = ['Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7','Digit8','Digit9','Digit0','Minus','Equal'];
 const ROW_TOP = ['KeyQ','KeyW','KeyE','KeyR','KeyT','KeyY','KeyU','KeyI','KeyO','KeyP'];
 const ROW_HOME = ['KeyA','KeyS','KeyD','KeyF','KeyG','KeyH','KeyJ','KeyK','KeyL','Semicolon','Quote','Enter'];
 const ROW_BOTTOM = ['KeyZ','KeyX','KeyC','KeyV','KeyB','KeyN','KeyM','Comma','Period','Slash'];
-// left hand = the first 4 keys of a row, right hand = the 4 keys under J K L ;
-const hands = row => [...row.slice(0, 4), ...row.slice(6, 10)];
+const inward = (row, count) => row.slice(1, 1 + count);
 const LAYOUTS = {
   // option 1: grid rows run top to bottom, like the keyboard rows
-  lines: { triads: ROW_NUM, sevenths: ROW_TOP, notes: ROW_HOME, bass: ROW_BOTTOM,
-    hint: 'Keys: triads 1–8, sevenths Q–I, notes A–Enter, bass Z–/.' },
-  // option 2: same rows as option 1, but only the 4 keys each hand reaches from the home position
-  // (A S D F, J K L ;): the index fingers never stretch to the G/H columns.
-  home: { triads: hands(ROW_NUM), sevenths: hands(ROW_TOP), notes: [...hands(ROW_HOME), 'Quote', 'Enter'], bass: hands(ROW_BOTTOM),
-    hint: "Keys, 4 per hand: triads 1 2 3 4 / 7 8 9 0, sevenths Q W E R / U I O P, notes A S D F / J K L ; ' Enter (10 keys), bass Z X C V / M , . /." },
+  lines: { triads: inward(ROW_NUM, 11), sevenths: inward(ROW_TOP, 11), notes: inward(ROW_HOME, 11), bass: inward(ROW_BOTTOM, 11),
+    hint: 'Keys: triads 2–0, sevenths W–P, notes S–Enter, bass X–/.' },
+  // option 2: hands moved one key toward the middle (S D F G, H J K L)
+  home: { triads: inward(ROW_NUM, 9), sevenths: inward(ROW_TOP, 9), notes: inward(ROW_HOME, 10), bass: inward(ROW_BOTTOM, 9),
+    hint: "Keys: triads 2–0, sevenths W–P, notes S–', bass X–/." },
 };
 const SPECIAL = { Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Minus: '-', Equal: '=', Enter: '↵' };
 const KEY_LABEL = c => !c ? '' : SPECIAL[c] || (c.startsWith('Digit') ? c.slice(5) : c.slice(3));
@@ -166,7 +166,7 @@ let state = { root: ROOTS[0], m: 0, layout: 'home', sound: { chords: 'piano', no
 // The page shows one mode of the chosen major key: state.m is the position (0-6) of the mode's root in that key.
 const MODES = ['Ionian','Dorian','Phrygian','Lydian','Mixolydian','Aeolian','Locrian'];
 // semitones above the mode's root for mode degree i (any octave)
-const offset = i => { const j = i + state.m; return MAJOR[j % 7] + 12 * Math.floor(j / 7) - MAJOR[state.m]; };
+const offset = i => { const j = i + state.m; return MAJOR[mod7(j)] + 12 * Math.floor(j / 7) - MAJOR[state.m]; };
 const modeRootPc = () => (state.root.pc + MAJOR[state.m]) % 12;
 const baseMidi = () => 48 + modeRootPc() - (modeRootPc() > 6 ? 12 : 0);
 const accStr = n => n === 0 ? '' : n > 0 ? '#'.repeat(n) : 'b'.repeat(-n);
@@ -197,10 +197,10 @@ function chordInfo(deg, size) {
     else { nameSuffix = '7'; rnSuffix = '7'; }
   }
   // numeral relative to the mode root; accidentals compare with the major scale on that root (Dorian: i ii ♭III IV v vi° ♭VII)
-  const shift = offset(deg % 7) - MAJOR[deg % 7];
+  const shift = offset(mod7(deg)) - MAJOR[mod7(deg)];
   const rn = (shift < 0 ? '♭' : shift > 0 ? '♯' : '') +
-    ((minor || dim) ? ROMAN[deg % 7].toLowerCase() : ROMAN[deg % 7]) + rnSuffix;
-  return { idx, rn, name: spell(deg % 7) + nameSuffix };
+    ((minor || dim) ? ROMAN[mod7(deg)].toLowerCase() : ROMAN[mod7(deg)]) + rnSuffix;
+  return { idx, rn, name: spell(mod7(deg)) + nameSuffix };
 }
 
 /* ---------- instruments ---------- */
@@ -436,12 +436,12 @@ function build() {
   $('keys-hint').textContent = L.hint;
   $('keyname').innerHTML = `${spell(0)} ${MODES[state.m]}<small>notes of ${state.root.label} major</small>`;
   const modes = $('modes'); modes.innerHTML = '';
-  for (let i = 0; i < NOTE_COUNT; i++) {
-    const m = (state.m + i) % 7, b = document.createElement('button');
+  for (let i = LOWEST; i < NOTE_COUNT; i++) {
+    const m = mod7(state.m + i), b = document.createElement('button');
     b.type = 'button';
-    b.className = 'modebtn ' + (i < 7 ? 'primary' : 'secondary');
+    b.className = 'modebtn ' + (i >= 0 && i < 7 ? 'primary' : 'secondary');
     b.textContent = MODES[m];
-    b.title = `Make ${spell(i % 7)} the root: ${spell(i % 7)} ${MODES[m]}`;
+    b.title = `Make ${spell(mod7(i))} the root: ${spell(mod7(i))} ${MODES[m]}`;
     if (m === state.m) b.disabled = true;
     b.addEventListener('click', () => { state.m = m; build(); });
     modes.append(b);
@@ -449,25 +449,25 @@ function build() {
 
   [['triads', 3, L.triads], ['sevenths', 4, L.sevenths]].forEach(([elId, size, keys]) => {
     const host = $(elId); host.innerHTML = '';
-    for (let d = 0; d < 8; d++) {   // d = 7 is the octave: the tonic chord again, an octave up
+    for (let d = LOWEST; d < 8; d++) {
       const c = chordInfo(d, size), id = `${elId}-${d}`;
-      const b = pad('chord ' + (d < 7 ? 'primary' : 'secondary'), `<span class="rn">${c.rn}</span><span class="nm">${c.name}</span>`,
-        id, KEY_LABEL(keys[d]), c.idx, true, 'chords', 0);
-      b.style.gridColumn = String(d + 1);   // same column as its root note
-      chordCodes.set(keys[d], id);
+      const b = pad('chord ' + (d >= 0 && d < 7 ? 'primary' : 'secondary'), `<span class="rn">${c.rn}</span><span class="nm">${c.name}</span>`,
+        id, KEY_LABEL(keys[d - LOWEST]), c.idx, true, 'chords', 0);
+      b.style.gridColumn = String(d - LOWEST + 1);   // same column as its root note
+      chordCodes.set(keys[d - LOWEST], id);
       host.append(b);
     }
   });
 
   [['notes', 'notes', 0, 'note', L.notes, noteCodes], ['bass', 'bass', -12, 'bass', L.bass, bassCodes]].forEach(([elId, bus, transpose, prefix, keys, codes]) => {
     const host = $(elId); host.innerHTML = '';
-    for (let i = 0; i < NOTE_COUNT; i++) {
-      const deg = i % 7;
-      const b = pad('note' + (deg === 0 ? ' tonic' : '') + (i < 7 ? ' primary' : ' secondary'),
+    for (let i = LOWEST; i < NOTE_COUNT; i++) {
+      const deg = mod7(i), key = keys[i - LOWEST];
+      const b = pad('note' + (deg === 0 ? ' tonic' : '') + (i >= 0 && i < 7 ? ' primary' : ' secondary'),
         `<span class="nn">${spell(deg)}</span><span class="dg">${deg + 1}</span>`,
-        `${prefix}-${i}`, KEY_LABEL(keys[i]), [i], false, bus, transpose);
+        `${prefix}-${i}`, KEY_LABEL(key), [i], false, bus, transpose);
       b.dataset.idx = i;
-      if (keys[i]) codes.set(keys[i], i);
+      if (key) codes.set(key, i);
       host.append(b);
     }
   });
