@@ -146,14 +146,13 @@ const ROW_NUM = ['Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7',
 const ROW_TOP = ['KeyQ','KeyW','KeyE','KeyR','KeyT','KeyY','KeyU','KeyI','KeyO','KeyP'];
 const ROW_HOME = ['KeyA','KeyS','KeyD','KeyF','KeyG','KeyH','KeyJ','KeyK','KeyL','Semicolon','Quote','Enter'];
 const ROW_BOTTOM = ['KeyZ','KeyX','KeyC','KeyV','KeyB','KeyN','KeyM','Comma','Period','Slash'];
-const inward = (row, count) => row.slice(1, 1 + count);
 const LAYOUTS = {
   // option 1: grid rows run top to bottom, like the keyboard rows
-  lines: { triads: inward(ROW_NUM, 11), sevenths: inward(ROW_TOP, 11), notes: inward(ROW_HOME, 11), bass: inward(ROW_BOTTOM, 11),
-    hint: 'Keys: triads 2–0, sevenths W–P, notes S–Enter, bass X–/.' },
-  // option 2: hands moved one key toward the middle (S D F G, H J K L)
-  home: { triads: inward(ROW_NUM, 9), sevenths: inward(ROW_TOP, 9), notes: inward(ROW_HOME, 10), bass: inward(ROW_BOTTOM, 9),
-    hint: "Keys: triads 2–0, sevenths W–P, notes S–', bass X–/." },
+  lines: { triads: ROW_NUM, sevenths: ROW_TOP, notes: ROW_HOME, bass: ROW_BOTTOM,
+    hint: 'Keys: triads 1–=, sevenths Q–P, notes A–Enter, bass Z–/.' },
+  // option 2: one unbroken run per row, with the root on the second key (2, W, S, X)
+  home: { triads: ROW_NUM.slice(0, 9), sevenths: ROW_TOP.slice(0, 9), notes: ROW_HOME.slice(0, 11), bass: ROW_BOTTOM.slice(0, 9),
+    hint: "Keys: triads 1–9, sevenths Q–O, notes A–', bass Z–period." },
 };
 const SPECIAL = { Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Minus: '-', Equal: '=', Enter: '↵' };
 const KEY_LABEL = c => !c ? '' : SPECIAL[c] || (c.startsWith('Digit') ? c.slice(5) : c.slice(3));
