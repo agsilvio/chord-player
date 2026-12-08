@@ -66,6 +66,12 @@
   #hold kbd { font-size: 10px; color: var(--muted); border: 1px solid #4a505d; border-radius: 3px; padding: 0 4px; margin-left: 4px; }
   #hold[aria-pressed="true"] { background: var(--accent-2); color: #2b1a00; border-color: var(--accent-2); }
   button.pad.latched { box-shadow: 0 0 0 3px var(--accent-2); }
+  .octave { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+  .octave button { width: 28px; background: var(--btn); color: var(--text); border: 1px solid #3a3f4a; border-radius: 6px;
+    padding: 3px 0; font: inherit; font-size: 15px; cursor: pointer; }
+  .octave button:hover:not(:disabled) { border-color: var(--accent); }
+  .octave button:disabled { cursor: default; opacity: .4; }
+  .octave output { min-width: 2ch; text-align: center; color: var(--text); }
   .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
 </style>
 </head>
@@ -96,6 +102,11 @@
       <button id="hold" type="button" tabindex="-1" aria-pressed="false">Hold chords <kbd>Space</kbd></button>
       <label>Volume <input type="range" id="vol-chords" min="0" max="100" value="100"></label>
       <label>Sound <select id="sound-chords"></select></label>
+      <div class="octave" data-bus="chords">Octave
+        <button type="button" tabindex="-1" data-step="-1" title="Octave down">−</button>
+        <output>0</output>
+        <button type="button" tabindex="-1" data-step="1" title="Octave up">+</button>
+      </div>
     </div>
     <div class="grid" id="triads"></div>
     <div class="grid" id="sevenths" style="margin-top:5px"></div>
@@ -108,6 +119,11 @@
       <span class="status" id="status-notes"></span>
       <label>Volume <input type="range" id="vol-notes" min="0" max="100" value="100"></label>
       <label>Sound <select id="sound-notes"></select></label>
+      <div class="octave" data-bus="notes">Octave
+        <button type="button" tabindex="-1" data-step="-1" title="Octave down">−</button>
+        <output>0</output>
+        <button type="button" tabindex="-1" data-step="1" title="Octave up">+</button>
+      </div>
     </div>
     <div class="grid" id="modes"></div>
     <div class="grid" id="notes"></div>
@@ -120,6 +136,11 @@
       <span class="status" id="status-bass"></span>
       <label>Volume <input type="range" id="vol-bass" min="0" max="100" value="100"></label>
       <label>Sound <select id="sound-bass"></select></label>
+      <div class="octave" data-bus="bass">Octave
+        <button type="button" tabindex="-1" data-step="-1" title="Octave down">−</button>
+        <output>0</output>
+        <button type="button" tabindex="-1" data-step="1" title="Octave up">+</button>
+      </div>
     </div>
     <div class="grid" id="bass"></div>
     <div class="hint">Same notes, one octave lower. <span id="keys-hint"></span> Each key plays the button in its column; the rightmost columns may have no key.</div>
@@ -160,7 +181,8 @@ const KEY_LABEL = c => !c ? '' : SPECIAL[c] || (c.startsWith('Digit') ? c.slice(
 const $ = id => document.getElementById(id);
 const rootSel = $('root');
 ROOTS.forEach((r, i) => rootSel.add(new Option(r.label, i)));
-let state = { root: ROOTS[0], m: 0, layout: 'home', sound: { chords: 'piano', notes: 'nylon', bass: 'upright' } };
+let state = { root: ROOTS[0], m: 0, layout: 'home', sound: { chords: 'keys', notes: 'guitar', bass: 'upright' }, octave: { chords: 0, notes: 0, bass: 0 } };
+const MAX_OCTAVE = 2;
 
 // The page shows one mode of the chosen major key: state.m is the position (0-6) of the mode's root in that key.
 const MODES = ['Ionian','Dorian','Phrygian','Lydian','Mixolydian','Aeolian','Locrian'];
@@ -374,7 +396,7 @@ function start(id) {
   if (voices.has(id)) return;
   ensureAudio();
   const s = sources.get(id), inst = getInstrument(s.bus, state.sound[s.bus]);
-  const base = baseMidi() + s.transpose;
+  const base = baseMidi() + s.transpose + 12 * state.octave[s.bus];
   voices.set(id, s.notes.map(i => inst.attack(base + offset(i))).filter(Boolean));
   s.el.classList.add('on');
   refreshChordHighlight();
@@ -406,6 +428,15 @@ function setHold(on) {
   hold = on;
   $('hold').setAttribute('aria-pressed', String(on));
   if (!on) { const ids = [...latched]; latched.clear(); ids.forEach(stop); }
+}
+
+function shiftOctave(bus, step) {
+  state.octave[bus] = Math.max(-MAX_OCTAVE, Math.min(MAX_OCTAVE, state.octave[bus] + step));
+  latched.forEach(id => {
+    if (sources.get(id).bus !== bus) return;
+    stop(id); start(id);
+    sources.get(id).el.classList.add('latched');
+  });
 }
 
 function refreshChordHighlight() {
@@ -497,6 +528,16 @@ Object.keys(VOL).forEach(k => {
   el.value = VOL[k] * 100;
   el.addEventListener('input', () => { VOL[k] = el.value / 100; applyVolumes(); });
   el.addEventListener('change', () => el.blur());
+});
+document.querySelectorAll('.octave').forEach(box => {
+  const bus = box.dataset.bus, buttons = box.querySelectorAll('button');
+  buttons.forEach(b => b.addEventListener('click', () => {
+    shiftOctave(bus, +b.dataset.step);
+    const o = state.octave[bus];
+    box.querySelector('output').textContent = o > 0 ? '+' + o : o;
+    buttons.forEach(x => x.disabled = o === +x.dataset.step * MAX_OCTAVE);
+    b.blur();
+  }));
 });
 fillSelect('chords', MAIN_CHOICES);
 fillSelect('notes', MAIN_CHOICES);
