@@ -61,10 +61,10 @@
   .note.tonic .nn { color: var(--accent-2); }
   .note.on .nn, .note.on .dg { color: #05212f; }
   .note.in-chord { box-shadow: inset 0 0 0 2px var(--accent-2); }
-  #hold { background: var(--btn); color: var(--text); border: 1px solid #3a3f4a; border-radius: 6px;
+  .hold { background: var(--btn); color: var(--text); border: 1px solid #3a3f4a; border-radius: 6px;
     padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
-  #hold kbd { font-size: 10px; color: var(--muted); border: 1px solid #4a505d; border-radius: 3px; padding: 0 4px; margin-left: 4px; }
-  #hold[aria-pressed="true"] { background: var(--accent-2); color: #2b1a00; border-color: var(--accent-2); }
+  .hold kbd { font-size: 10px; color: var(--muted); border: 1px solid #4a505d; border-radius: 3px; padding: 0 4px; margin-left: 4px; }
+  .hold[aria-pressed="true"] { background: var(--accent-2); color: #2b1a00; border-color: var(--accent-2); }
   button.pad.latched { box-shadow: 0 0 0 3px var(--accent-2); }
   .octave { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
   .octave button { width: 28px; background: var(--btn); color: var(--text); border: 1px solid #3a3f4a; border-radius: 6px;
@@ -99,7 +99,7 @@
     <div class="sec-head">
       <h2>Chords</h2>
       <span class="status" id="status-chords"></span>
-      <button id="hold" type="button" tabindex="-1" aria-pressed="false">Hold chords <kbd>Space</kbd></button>
+      <button class="hold" data-bus="chords" type="button" tabindex="-1" aria-pressed="false">Hold chords <kbd>Space</kbd></button>
       <label>Volume <input type="range" id="vol-chords" min="0" max="100" value="100"></label>
       <label>Sound <select id="sound-chords"></select></label>
       <div class="octave" data-bus="chords">Octave
@@ -134,6 +134,7 @@
     <div class="sec-head">
       <h2>Bass notes</h2>
       <span class="status" id="status-bass"></span>
+      <button class="hold" data-bus="bass" type="button" tabindex="-1" aria-pressed="false">Hold bass</button>
       <label>Volume <input type="range" id="vol-bass" min="0" max="100" value="100"></label>
       <label>Sound <select id="sound-bass"></select></label>
       <div class="octave" data-bus="bass">Octave
@@ -143,7 +144,7 @@
       </div>
     </div>
     <div class="grid" id="bass"></div>
-    <div class="hint">Same notes, one octave lower. <span id="keys-hint"></span> Each key plays the button in its column; the rightmost columns may have no key.</div>
+    <div class="hint">Same notes, one octave lower. With Hold bass on, a bass note keeps sounding until you press another or the same one again. <span id="keys-hint"></span> Each key plays the button in its column; the rightmost columns may have no key.</div>
   </section>
 </main>
 
@@ -411,23 +412,27 @@ function stop(id) {
 }
 function stopAll(includeLatched) { [...voices.keys()].forEach(id => { if (includeLatched || !latched.has(id)) stop(id); }); }
 
-/* hold: chords latch instead of stopping on release */
-let hold = false;
+/* hold: chords and bass latch instead of stopping on release */
+const hold = { chords: false, bass: false };
 const latched = new Set();
 function press(id) {
-  if (hold && sources.get(id).chord) {
+  const { bus } = sources.get(id);
+  if (hold[bus]) {
     if (latched.has(id)) { latched.delete(id); stop(id); return; }   // press again to stop
-    [...latched].forEach(stop); latched.clear();                     // a new chord replaces the held one
+    unlatch(bus);                                                    // a new one replaces the held one
     latched.add(id);
     start(id);
     sources.get(id).el.classList.add('latched');
   } else start(id);
 }
+function unlatch(bus) {
+  latched.forEach(id => { if (sources.get(id).bus === bus) { latched.delete(id); stop(id); } });
+}
 function release(id) { if (!latched.has(id)) stop(id); }
-function setHold(on) {
-  hold = on;
-  $('hold').setAttribute('aria-pressed', String(on));
-  if (!on) { const ids = [...latched]; latched.clear(); ids.forEach(stop); }
+function setHold(bus, on) {
+  hold[bus] = on;
+  document.querySelector(`.hold[data-bus="${bus}"]`).setAttribute('aria-pressed', String(on));
+  if (!on) unlatch(bus);
 }
 
 function shiftOctave(bus, step) {
@@ -509,7 +514,7 @@ $('layout').addEventListener('change', e => { state.layout = e.target.value; bui
 /* ---------- keyboard ---------- */
 const heldBy = new Map();   // key code -> source id
 addEventListener('keydown', e => {
-  if (e.code === 'Space' && !e.repeat && !e.target.closest?.('select')) { e.preventDefault(); setHold(!hold); return; }
+  if (e.code === 'Space' && !e.repeat && !e.target.closest?.('select')) { e.preventDefault(); setHold('chords', !hold.chords); return; }
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || heldBy.has(e.code)) return;
   let id = chordCodes.get(e.code);
   if (!id && noteCodes.has(e.code)) id = 'note-' + noteCodes.get(e.code);
@@ -522,7 +527,10 @@ addEventListener('keyup', e => {
 });
 addEventListener('blur', () => { heldBy.clear(); stopAll(); });
 
-$('hold').addEventListener('click', e => { setHold(!hold); e.currentTarget.blur(); });
+document.querySelectorAll('.hold').forEach(b => b.addEventListener('click', () => {
+  setHold(b.dataset.bus, !hold[b.dataset.bus]);
+  b.blur();
+}));
 Object.keys(VOL).forEach(k => {
   const el = $('vol-' + k);
   el.value = VOL[k] * 100;
